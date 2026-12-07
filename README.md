@@ -5,6 +5,7 @@ This code allows you to render high performance text in your own OpenGL applicat
 ![Demo Project Screenshot](Documentation/SDFComparison.png "Screenshot from the Demo project.")
 
 # Changelog
+- December 7th 2026: various bugfixes, retargeted project to C++17
 - November 5th 2020: reduced memory footprint by using 2 floats per vertex position instead of 3 (z was always zero)
 - October 7th 2020: optimized handling of strings (less copying)
 - June 20th 2020: Added Outline option for SDF fonts
