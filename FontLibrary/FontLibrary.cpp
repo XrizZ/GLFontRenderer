@@ -13,7 +13,7 @@
 #include <windows.h>
 #include <fstream>
 #include <iostream>
-#include <experimental/filesystem>
+#include <filesystem>
 
 CFontLibrary::CFontLibrary(const std::string& folder)
 {
@@ -23,28 +23,22 @@ CFontLibrary::CFontLibrary(const std::string& folder)
 //needs the gl context, otherwise can't cleanup correctly!
 CFontLibrary::~CFontLibrary()
 {
-	std::cout << "CFontLibrary Destructor \n";
-
-	m_fontList.clear();
-	for(uint32_t i=0; i<m_glStringList.size(); i++)
-	{
-		if(m_glStringList.at(i)->m_vertexbuffer)
-			glDeleteBuffers(1, &m_glStringList.at(i)->m_vertexbuffer);
-
-		if(m_glStringList.at(i)->m_uvBuffer)
-			glDeleteBuffers(1, &m_glStringList.at(i)->m_uvBuffer);
-	}
+	for (auto& entry : m_glStringList)
+		delete entry.second;
 	m_glStringList.clear();
 
-	if(m_sdfShaderProgram)
-		delete m_sdfShaderProgram;
+	for (auto& entry : m_fontList)
+		delete entry.second;
+	m_fontList.clear();
+
+	delete m_sdfShaderProgram;
 	m_sdfShaderProgram = nullptr;
 
-	if(m_defaultShaderProgram)
-		delete m_defaultShaderProgram;
+	delete m_defaultShaderProgram;
 	m_defaultShaderProgram = nullptr;
 
-	glDeleteVertexArrays(1, &m_vertexArrayID);
+	if (m_vertexArrayID)
+		glDeleteVertexArrays(1, &m_vertexArrayID);
 }
 
 bool CFontLibrary::ParseAllFontsInFolder()
@@ -58,7 +52,7 @@ bool CFontLibrary::ParseAllFontsInFolder()
 		std::string path = m_fontFolder;
 		path.append("\\");
 		std::string ext(".fnt");
-		for(auto& p: std::experimental::filesystem::recursive_directory_iterator(path))
+		for(auto& p: std::filesystem::recursive_directory_iterator(path))
 		{
 			if(p.path().extension() == ext)
 				fileNameList.push_front(p.path().filename().u8string());
@@ -205,7 +199,12 @@ CGLFont* CFontLibrary::ParseFont(const std::string& fileName)
 	uint32_t highestChar = parser->GetHighestSupportedChar();
 	newFont->m_fontCharInfo = new CCharInfo*[highestChar+1];
 	newFont->m_highestASCIIChar = highestChar;
-	parser->LoadCharInfos(newFont);
+	if(!parser->LoadCharInfos(newFont))
+	{
+		delete parser;
+		delete newFont;
+		return nullptr;
+	}
 
 	//==========================
 	//load kerning infos
@@ -228,7 +227,12 @@ CGLFont* CFontLibrary::ParseFont(const std::string& fileName)
 		newFont->m_kernings[i] = new float[second+1];
 
 	//now lets fill the kernins array with correct values
-	parser->LoadKernings(newFont);
+	if(!parser->LoadKernings(newFont))
+	{
+		delete parser;
+		delete newFont;
+		return nullptr;
+	}
 
 	//==========================
 	//done loading parameters
@@ -303,7 +307,7 @@ bool CFontLibrary::InitGLFonts(bool compressNonSDFTextures/* = false*/)
 	return success;
 }
 
-void CFontLibrary::DrawString(const std::string& textToDraw, int16_t x, int16_t y, GLfloat color[4], const std::string& font, uint16_t winW, uint16_t winH, float scale, uint16_t outline, GLfloat outlineColor[4], GLfloat bgColor[4])
+void CFontLibrary::DrawString(const std::string& textToDraw, int16_t x, int16_t y, GLfloat color[4], const std::string& font, uint16_t winW, uint16_t winH, GLfloat scale, uint16_t outline, GLfloat outlineColor[4], GLfloat bgColor[4])
 {
 	CDrawString* volatileString = new CDrawString(0, font, textToDraw, x, y, color, scale);
 	volatileString->m_winH = winH;
@@ -321,7 +325,7 @@ void CFontLibrary::DrawString(const std::string& textToDraw, int16_t x, int16_t 
 	delete volatileString;
 }
 
-void CFontLibrary::PopulateVertexBuffers(CDrawString* stringObject)
+inline void CFontLibrary::PopulateVertexBuffers(CDrawString* stringObject)
 {
 	if(!stringObject)
 		return; //ERROR
@@ -340,15 +344,17 @@ void CFontLibrary::PopulateVertexBuffers(CDrawString* stringObject)
 		if(stringObject->m_maxLines > 0 && line >= stringObject->m_maxLines) //lets only draw the number of lines defind my "maxLines"
 			break;
 
-		float textWidth = 0.0f;
 		std::string subStringToDraw;
 		if(stringObject->m_maxLines == 0) //we don't care about line breaks
 			subStringToDraw = stringObject->m_text;
-
-		while(textWidth < stringObject->m_lineWidth && index < stringObject->m_text.length())
+		else
 		{
-			subStringToDraw.push_back(stringObject->m_text.at(index++));
-			textWidth = GetWidthOfString(subStringToDraw, stringObject->m_font, stringObject->m_scale);
+			float textWidth = 0.0f;
+			while (textWidth < stringObject->m_lineWidth && index < stringObject->m_text.length())
+			{
+				subStringToDraw.push_back(stringObject->m_text.at(index++));
+				textWidth = GetWidthOfString(subStringToDraw, stringObject->m_font, stringObject->m_scale);
+			}
 		}
 
 		CGLQuad2D* tempQuadList = TextToQuadList(stringObject->m_font, subStringToDraw, stringObject->m_x, stringObject->m_y - (int16_t)(line++*lineHeight*stringObject->m_scale), stringObject->m_scale);
@@ -364,18 +370,18 @@ void CFontLibrary::PopulateVertexBuffers(CDrawString* stringObject)
 			break;
 	}
 
-	uint16_t numVerticies = numQuads*6;
+	GLsizei  numVertices = qi*6;
 
-	GLfloat* vertexBufferPositions = new GLfloat[numVerticies*2]; //each quad has 4 verticies á 2 coordinate values: x,y, meaning 8 entries per char total
-	GLfloat* vertexBufferUV = new GLfloat[numVerticies*2]; //each quad has four UV coordinates per vertex: u,v meaning 8 entries per char total
+	GLfloat* vertexBufferPositions = new GLfloat[numVertices*2]; //each quad has 4 verticies á 2 coordinate values: x,y, meaning 8 entries per char total
+	GLfloat* vertexBufferUV = new GLfloat[numVertices*2]; //each quad has four UV coordinates per vertex: u,v meaning 8 entries per char total
 
 	uint16_t winW = stringObject->m_winW;
 	uint16_t winH = stringObject->m_winH;
 	
-	for(uint16_t i=0; i<numQuads; i++)
+	for(uint32_t i=0; i<qi; ++i)
 	{
-		uint16_t vertexIndex = i*12;
-		uint16_t uvIndex = i*12;
+		const uint32_t vertexIndex = i * 12;
+		const uint32_t uvIndex = i * 12;
 
 		////////first triangle of quad
 
@@ -418,19 +424,19 @@ void CFontLibrary::PopulateVertexBuffers(CDrawString* stringObject)
 		vertexBufferUV[uvIndex+10+1] = quadList[i].textureTopRightY;
 	}
  
-	stringObject->m_numVerticies = numVerticies;
+	stringObject->m_numVerticies = numVertices;
 
 	glBindVertexArray(m_vertexArrayID); // Bind our Vertex Array Object so we can use it
 
 	if(!stringObject->m_vertexbuffer)
 		glGenBuffers(1, &stringObject->m_vertexbuffer);
 	glBindBuffer(GL_ARRAY_BUFFER, stringObject->m_vertexbuffer);
-	glBufferData(GL_ARRAY_BUFFER, numVerticies*2*sizeof(GLfloat), vertexBufferPositions, GL_DYNAMIC_DRAW); // Give our vertices to OpenGL.
+	glBufferData(GL_ARRAY_BUFFER, numVertices*2*sizeof(GLfloat), vertexBufferPositions, GL_DYNAMIC_DRAW); // Give our vertices to OpenGL.
 
 	if(!stringObject->m_uvBuffer)
 		glGenBuffers(1, &stringObject->m_uvBuffer);
 	glBindBuffer(GL_ARRAY_BUFFER, stringObject->m_uvBuffer);
-	glBufferData(GL_ARRAY_BUFFER, numVerticies*2*sizeof(GLfloat), vertexBufferUV, GL_DYNAMIC_DRAW); // Give our uv's to OpenGL.
+	glBufferData(GL_ARRAY_BUFFER, numVertices*2*sizeof(GLfloat), vertexBufferUV, GL_DYNAMIC_DRAW); // Give our uv's to OpenGL.
 
 	stringObject->m_needsChange = false;
 
@@ -454,6 +460,7 @@ void CFontLibrary::DrawString(uint16_t ID, const std::string& textToDraw, int16_
 			(scale != savedString->m_scale) ||
 			(winW != savedString->m_winW) || 
 			(winH != savedString->m_winH) || 
+			savedString->m_font != font ||
 			(outline != savedString->m_outline) && (outlineColor[0] != savedString->m_outlineColor[0] || outlineColor[1] != savedString->m_outlineColor[1] || outlineColor[2] != savedString->m_outlineColor[2] || outlineColor[3] != savedString->m_outlineColor[3])
 			)
 		{
@@ -479,7 +486,7 @@ void CFontLibrary::DrawString(uint16_t ID, const std::string& textToDraw, int16_
 			savedString->m_x = x;
 			savedString->m_y = y;
 			savedString->m_scale = scale;
-			savedString->m_text = textToDraw;
+			savedString->m_text = textToDraw.substr(0, MAX_STRING_LENGTH);
 			savedString->m_winW = winW;
 			savedString->m_winH = winH;
 			savedString->m_font = font;
@@ -535,6 +542,7 @@ void CFontLibrary::DrawStringWithLineBreaks(uint16_t ID, const std::string& text
 			(lineWidth != savedString->m_lineWidth) ||
 			(winW != savedString->m_winW) || 
 			(winH != savedString->m_winH) ||
+			savedString->m_font != font ||
 			(outline != savedString->m_outline) && (outlineColor[0] != savedString->m_outlineColor[0] || outlineColor[1] != savedString->m_outlineColor[1] || outlineColor[2] != savedString->m_outlineColor[2] || outlineColor[3] != savedString->m_outlineColor[3])
 			)
 		{
@@ -553,7 +561,7 @@ void CFontLibrary::DrawStringWithLineBreaks(uint16_t ID, const std::string& text
 			savedString->m_x = x;
 			savedString->m_y = y;
 			savedString->m_scale = scale;
-			savedString->m_text = textToDraw;
+			savedString->m_text = textToDraw.substr(0, MAX_STRING_LENGTH);
 			savedString->m_lineWidth = lineWidth;
 			savedString->m_maxLines = maxLines;
 			savedString->m_winW = winW;
@@ -601,7 +609,7 @@ void CFontLibrary::DrawStringWithLineBreaks(const std::string& textToDraw, int16
 	delete volatileString;
 }
 
-uint16_t CFontLibrary::GetLineHeight(const std::string& font)
+inline uint16_t CFontLibrary::GetLineHeight(const std::string& font)
 {
 	uint16_t retVal = 0;
 
@@ -622,7 +630,7 @@ uint16_t CFontLibrary::GetLineHeight(const std::string& font)
 }
 
 // For internal use only
-float CFontLibrary::AdjustForKerningPairs(const std::string& font, const std::string& textToDraw, uint16_t first, char second, float scale)
+inline float CFontLibrary::AdjustForKerningPairs(const std::string& font, const std::string& textToDraw, uint16_t first, char second, float scale)
 {
 	uint32_t ascii1 = GetTextChar(textToDraw, first);
 	uint32_t ascii2 = GetTextChar(textToDraw, second);
@@ -653,7 +661,7 @@ float CFontLibrary::GetWidthOfString(const std::string& textToDraw, const std::s
 	return retVal;
 }
 
-uint16_t CFontLibrary::GetWidthOfChar(char ch, const std::string& font)
+inline uint16_t CFontLibrary::GetWidthOfChar(char ch, const std::string& font)
 {
 	uint16_t retVal = 0;
 
@@ -676,7 +684,7 @@ uint16_t CFontLibrary::GetWidthOfChar(char ch, const std::string& font)
 	return retVal;
 }
 
-CGLQuad2D* CFontLibrary::TextToQuadList(const std::string& font, const std::string& textToDraw, int16_t x, int16_t y, float scale)
+inline CGLQuad2D* CFontLibrary::TextToQuadList(const std::string& font, const std::string& textToDraw, int16_t x, int16_t y, float scale)
 {
 	//get pointer to the correct font
 	CGLFont* currfont = GetFontPointer(font);
@@ -759,7 +767,7 @@ CGLQuad2D* CFontLibrary::TextToQuadList(const std::string& font, const std::stri
 	return quadList;
 }
 
-uint32_t CFontLibrary::GetTextChar(const std::string& textToDraw, uint32_t pos)
+inline uint32_t CFontLibrary::GetTextChar(const std::string& textToDraw, uint32_t pos)
 {
 	uint32_t ch = (int32_t)textToDraw.at(pos);
 	if(ch < 0) //UTF8 conversion did not work, we will attempt UTF16 conversion
@@ -772,7 +780,7 @@ uint32_t CFontLibrary::GetTextChar(const std::string& textToDraw, uint32_t pos)
 	return ch;
 }
 
-void CFontLibrary::DrawTriangles(const std::string& font, float color[4], CDrawString* stringObject, uint16_t outline/* = 0*/, GLfloat outlineColor[4]/* = {0}*/, GLfloat bgColor[4]/* = {0}*/)
+void CFontLibrary::DrawTriangles(const std::string& font, GLfloat color[4], CDrawString* stringObject, uint16_t outline/* = 0*/, GLfloat outlineColor[4]/* = {0}*/, GLfloat bgColor[4]/* = {0}*/)
 {
 	CGLFont* currFont = GetFontPointer(font);
 	if (!currFont || !stringObject)
@@ -890,16 +898,11 @@ void CFontLibrary::DrawTriangles(const std::string& font, float color[4], CDrawS
 	glEnable(GL_DEPTH_TEST);
 }
 
-CGLFont* CFontLibrary::GetFontPointer(const std::string& fontName)
+inline CGLFont* CFontLibrary::GetFontPointer(const std::string& fontName)
 {
 	std::map<std::string, CGLFont*>::const_iterator found = m_fontList.find(fontName);
 	if (found != m_fontList.end())
 		return found->second;
 	else
 		return nullptr;
-}
-
-uint16_t CFontLibrary::GetNewDrawStringID()
-{
-	return m_IDCounter++;
 }

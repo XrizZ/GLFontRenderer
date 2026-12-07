@@ -99,7 +99,7 @@ public:
 	GLuint			m_vertexbuffer = 0; //stores verticies positions
 	GLuint			m_uvBuffer =  0; //stores texture UVs for each vert
 	std::string		m_font = GLFONT_ARIAL20;
-	uint16_t		m_numVerticies = 0;
+	GLsizei			m_numVerticies = 0;
 	uint16_t		m_numIndices = 0;
 	GLfloat			m_bgColor[4] = {0.0f};
 	uint16_t		m_outline = 0; //can be 0, for no outline 1 or higher
@@ -124,20 +124,20 @@ public:
 	void DrawString(uint16_t ID, const std::string& textToDraw, int16_t x, int16_t y, GLfloat color[4], const std::string& font, uint16_t winW, uint16_t winH, float scale = 1.0f, uint16_t outline = 0, GLfloat outlineColor[4] = {0}, GLfloat bgcolor[4] = {0}); //bgColor is only taken into account when using multi channel SDFs
 	void DrawStringWithLineBreaks(const std::string& textToDraw, int16_t x, int16_t y, GLfloat color[4], const std::string& font, uint16_t winW, uint16_t winH, float scale, uint16_t lineWidth, uint16_t maxLines, uint16_t outline = 0, GLfloat outlineColor[4] = {0});
 	void DrawStringWithLineBreaks(uint16_t ID, const std::string& textToDraw, int16_t x, int16_t y, GLfloat color[4], const std::string& font, uint16_t winW,uint16_t winH, float scale, uint16_t lineWidth, uint16_t maxLines, uint16_t outline = 0, GLfloat outlineColor[4] = {0});
-	uint16_t GetNewDrawStringID();
+	inline uint16_t GetNewDrawStringID() {return m_IDCounter++;};
 	float GetWidthOfString(const std::string& textToDraw, const std::string& font, float scale = 1.0f, bool ignoreKerning = true);
-	uint16_t GetLineHeight(const std::string& font);
+	inline uint16_t GetLineHeight(const std::string& font);
 
 private:
 	//functions:
-	float AdjustForKerningPairs(const std::string& font, const std::string& textToDraw, uint16_t first, char second, float scale);
+	inline float AdjustForKerningPairs(const std::string& font, const std::string& textToDraw, uint16_t first, char second, float scale);
 	CGLFont* ParseFont(const std::string& fileName);
-	CGLQuad2D* TextToQuadList(const std::string& font, const std::string& textToDraw, int16_t x, int16_t y, float scale);
-	void CFontLibrary::DrawTriangles(const std::string& font, GLfloat color[4], CDrawString* stringObject, uint16_t outline = 0, GLfloat outlineColor[4] = {0}, GLfloat bgColor[4] = {0});
-	CGLFont* GetFontPointer(const std::string& fontName);
-	uint32_t GetTextChar(const std::string& textToDraw, uint32_t pos);
-	uint16_t GetWidthOfChar(char ch, const std::string& font);
-	void PopulateVertexBuffers(CDrawString* stringObject);
+	inline CGLQuad2D* TextToQuadList(const std::string& font, const std::string& textToDraw, int16_t x, int16_t y, float scale);
+	void DrawTriangles(const std::string& font, GLfloat color[4], CDrawString* stringObject, uint16_t outline = 0, GLfloat outlineColor[4] = {0}, GLfloat bgColor[4] = {0});
+	inline CGLFont* GetFontPointer(const std::string& fontName);
+	inline uint32_t GetTextChar(const std::string& textToDraw, uint32_t pos);
+	inline uint16_t GetWidthOfChar(char ch, const std::string& font);
+	inline void PopulateVertexBuffers(CDrawString* stringObject);
 
 	//variables:
 	CGLShaderProgram* m_sdfShaderProgram = nullptr;

@@ -8,6 +8,7 @@
 #include "FontFileParser.h"
 #include <iostream>
 #include <fstream>
+#include <memory>
 
 CFontFileParser::CFontFileParser(const std::string& fileName)
 {
@@ -367,14 +368,14 @@ bool CFontFileParser::LoadCharInfos(CGLFont* newFont)
 	uint32_t startSearchPos = 0;
 	for(uint32_t i=0; i<totalNumberOfCharInfos; i++)
 	{
-		CCharInfo* currCharInfo = GetNextCharInfo(&startSearchPos);
-		if(currCharInfo != nullptr)
-		{
-			newFont->m_fontCharInfo[currCharInfo->m_ID] = currCharInfo;
-			success = true;
-		}
-		else
+		std::unique_ptr<CCharInfo> currCharInfo(GetNextCharInfo(&startSearchPos));
+		if(!currCharInfo || currCharInfo->m_ID > newFont->m_highestASCIIChar)
 			return false;
+
+		CCharInfo*& charSlot = newFont->m_fontCharInfo[currCharInfo->m_ID];
+		delete charSlot;
+		charSlot = currCharInfo.release();
+		success = true;
 	}
 
 	return success;
@@ -433,14 +434,13 @@ bool CFontFileParser::LoadKernings(CGLFont* newFont)
 	uint32_t startSearchPos = 0;
 	for(uint32_t i=0; i<totalNumberOfKernings; i++)
 	{
-		CKerning* currKerning = GetNextKerning(&startSearchPos);
-		if(currKerning != nullptr)
-		{
-			newFont->m_kernings[currKerning->m_first][currKerning->m_second] = currKerning->m_amount;
-			success = true;
-		}
-		else
+		std::unique_ptr<CKerning> currKerning(GetNextKerning(&startSearchPos));
+		if(!currKerning || currKerning->m_first > newFont->m_highestKerningFirst ||
+			currKerning->m_second > newFont->m_highestKerningSecond)
 			return false;
+
+		newFont->m_kernings[currKerning->m_first][currKerning->m_second] = currKerning->m_amount;
+		success = true;
 	}
 
 	return success;

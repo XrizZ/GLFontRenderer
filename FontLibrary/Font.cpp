@@ -13,8 +13,11 @@
 
 CGLFont::~CGLFont()
 {
-	if(m_fontCharInfo)
+	if (m_fontCharInfo)
 	{
+		for (uint32_t i = 0; i <= m_highestASCIIChar; ++i)
+			delete m_fontCharInfo[i];
+
 		delete[] m_fontCharInfo;
 		m_fontCharInfo = nullptr;
 	}
